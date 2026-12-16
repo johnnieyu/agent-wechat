@@ -1,0 +1,37 @@
+# Ours, not upstream's: builds the daemon image from source for the Mac mini and the Pi.
+# GitHub-hosted only. This fork is public, so it never gets a self-hosted runner.
+name: eve image
+on:
+  push:
+    branches: [eve]
+permissions:
+  contents: read
+  packages: write
+env:
+  IMAGE: ghcr.io/johnnieyu/agent-wechat
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build from source
+        run: |
+          docker build -f deploy/native/Dockerfile --target source-image \
+            --label org.opencontainers.image.source=https://github.com/johnnieyu/agent-wechat \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            -t "$IMAGE:$GITHUB_SHA" .
+      - name: Upstream's container smoke test
+        run: |
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges "$IMAGE:$GITHUB_SHA" --json version
+          python3 scripts/smoke/container.py "$IMAGE:$GITHUB_SHA"
+      - name: Publish and print the digest
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
